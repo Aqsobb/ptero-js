@@ -57,6 +57,109 @@ router.get('/sanctum/csrf-cookie', (req: Request, res: Response) => {
     res.status(204).end();
 });
 
+async function countUsers(): Promise<number> {
+    const row = await db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users');
+    return Number(row?.cnt || 0);
+}
+
+router.get('/auth/setup', async (req: Request, res: Response) => {
+    const totalUsers = await countUsers();
+    if (totalUsers > 0) {
+        res.redirect(req.user ? '/' : '/auth/login');
+        return;
+    }
+    const csrfToken = ensureCsrfCookie(req, res, true);
+    const siteSetting = await db.queryOne<{ value: string }>(
+        "SELECT value FROM settings WHERE `key` = 'settings:app:name'"
+    );
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.render('setup', {
+        csrfToken,
+        siteName: siteSetting?.value || config.appName,
+        error: '',
+        form: {},
+    });
+});
+
+router.post('/auth/setup', authLimiter, async (req: Request, res: Response) => {
+    const totalUsers = await countUsers();
+    if (totalUsers > 0) {
+        if (req.headers.accept?.includes('application/json')) {
+            res.status(403).json(formatApiError(403, 'SetupLockedException', 'Initial administrator setup is already complete.'));
+        } else {
+            res.redirect('/auth/login');
+        }
+        return;
+    }
+
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const username = String(req.body?.username || '').trim().toLowerCase();
+    const nameFirst = String(req.body?.name_first || 'System').trim().slice(0, 64) || 'System';
+    const nameLast = String(req.body?.name_last || 'Admin').trim().slice(0, 64) || 'Admin';
+    const password = String(req.body?.password || '');
+    const passwordConfirmation = String(req.body?.password_confirmation || '');
+
+    const renderSetupError = async (message: string) => {
+        const csrfToken = ensureCsrfCookie(req, res);
+        const siteSetting = await db.queryOne<{ value: string }>(
+            "SELECT value FROM settings WHERE `key` = 'settings:app:name'"
+        );
+        res.status(422).render('setup', {
+            csrfToken,
+            siteName: siteSetting?.value || config.appName,
+            error: message,
+            form: { email, username, name_first: nameFirst, name_last: nameLast },
+        });
+    };
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 191) {
+        await renderSetupError('Please enter a valid email address.');
+        return;
+    }
+    if (!/^[a-z0-9._-]{3,32}$/.test(username)) {
+        await renderSetupError('Username must be 3–32 characters using only letters, numbers, dots, underscores, or hyphens.');
+        return;
+    }
+    if (password.length < 8 || password.length > 128) {
+        await renderSetupError('Password must be between 8 and 128 characters.');
+        return;
+    }
+    if (password !== passwordConfirmation) {
+        await renderSetupError('Passwords do not match.');
+        return;
+    }
+
+    const hash = await bcrypt.hash(password, 12);
+    const uuid = crypto.randomUUID();
+
+    // Final guard right before insert to prevent concurrent double-setup
+    if ((await countUsers()) > 0) {
+        res.redirect('/auth/login');
+        return;
+    }
+
+    const inserted = await db.execute(
+        `INSERT INTO users (uuid, username, email, name_first, name_last, password, language, root_admin, gravatar)
+         VALUES (?, ?, ?, ?, ?, ?, 'en', 1, 1)`,
+        [uuid, username, email, nameFirst, nameLast, hash]
+    );
+    const newUserId = Number(inserted.insertId || 1);
+
+    // Ensure any pre-seeded servers without a valid owner belong to the new root admin
+    await db.execute('UPDATE servers SET owner_id = ? WHERE owner_id NOT IN (SELECT id FROM users)', [newUserId]);
+
+    await createSessionForUser(req, res, newUserId);
+    await logActivity({
+        event: 'auth:setup-admin',
+        ip: req.ip,
+        actorId: newUserId,
+        subjectType: 'user',
+        subjectId: newUserId,
+    });
+
+    res.redirect('/');
+});
+
 router.post('/auth/login', authLimiter, async (req: Request, res: Response) => {
     const identifier = String(req.body?.user || req.body?.username || req.body?.email || '').trim();
     const password = String(req.body?.password || '');

@@ -62,8 +62,21 @@ export function isHttpsRequest(req: Request): boolean {
     const origin = String(req.headers.origin || '').toLowerCase();
     const referer = String(req.headers.referer || '').toLowerCase();
     if (origin.startsWith('https://') || referer.startsWith('https://')) return true;
+    const secFetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+    const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
     const rawHost = getRequestHost(req).toLowerCase().split(':')[0];
-    if (rawHost.endsWith('.run.app') || rawHost.endsWith('.aistudio.google.com')) return true;
+    if (
+        rawHost.endsWith('.run.app') ||
+        rawHost.endsWith('.aistudio.google.com') ||
+        rawHost.endsWith('.usercontent.goog') ||
+        rawHost.endsWith('.googleusercontent.com') ||
+        rawHost.endsWith('.cloudworkstations.dev')
+    ) {
+        return true;
+    }
+    if ((secFetchDest === 'iframe' || secFetchSite === 'cross-site') && rawHost !== 'localhost' && rawHost !== '127.0.0.1') {
+        return true;
+    }
     return false;
 }
 
@@ -192,7 +205,8 @@ export function csrfProtection(req: Request, res: Response, next: NextFunction):
     const headerToken =
         (req.headers['x-xsrf-token'] as string) ||
         (req.headers['x-csrf-token'] as string) ||
-        (req.body?._token as string);
+        (req.body?._token as string) ||
+        (req.body?._csrf as string);
 
     if (!cookieToken || !headerToken) {
         const msg = !cookieToken

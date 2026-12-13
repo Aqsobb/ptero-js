@@ -1,0 +1,452 @@
+<%- include('partials/header', { title: 'Browser', activeNav: 'browser', contentHeader: '<h1>Browser<small>Discover and install themes &amp; extensions directly from GitHub.</small></h1><ol class="breadcrumb"><li><a href="/admin">Admin</a></li><li class="active">Browser</li></ol>' }) %>
+
+<style>
+    .browser-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 18px;
+    }
+    .browser-tabs {
+        display: inline-flex;
+        gap: 6px;
+    }
+    .browser-tab-btn {
+        border: 1px solid rgba(148, 163, 184, 0.35);
+        background: transparent;
+        color: inherit;
+        padding: 6px 14px;
+        border-radius: 6px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .browser-tab-btn.is-active {
+        background: #c72510;
+        border-color: #c72510;
+        color: #ffffff;
+    }
+    .browser-search {
+        min-width: 240px;
+        max-width: 320px;
+        flex: 1;
+    }
+    .browser-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+        gap: 18px;
+        margin-bottom: 22px;
+    }
+    @media (max-width: 600px) {
+        .browser-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+    .browser-card {
+        display: flex;
+        flex-direction: column;
+        border-radius: 8px;
+        overflow: hidden;
+        margin-bottom: 0;
+    }
+    .browser-preview {
+        height: 138px;
+        padding: 14px;
+        display: flex;
+        gap: 12px;
+        position: relative;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .browser-preview-sidebar {
+        width: 58px;
+        border-radius: 8px;
+        padding: 8px 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .browser-preview-icon {
+        height: 18px;
+        border-radius: 5px;
+        opacity: 0.92;
+    }
+    .browser-preview-main {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+    }
+    .browser-preview-bar {
+        height: 18px;
+        border-radius: 5px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 8px;
+    }
+    .browser-preview-row {
+        flex: 1;
+        border-radius: 7px;
+        padding: 8px 10px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .browser-preview-line {
+        height: 7px;
+        border-radius: 4px;
+        background: rgba(255, 255, 255, 0.16);
+    }
+    .browser-card-body {
+        padding: 16px 18px;
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        gap: 10px;
+    }
+    .browser-card-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    .browser-card-title {
+        margin: 0;
+        font-size: 17px;
+        font-weight: 700;
+    }
+    .browser-card-meta {
+        font-size: 12.5px;
+        opacity: 0.78;
+        margin-top: 3px;
+    }
+    .browser-status-dot {
+        font-size: 12px;
+        font-weight: 600;
+        white-space: nowrap;
+        padding-top: 3px;
+    }
+    .browser-status-active { color: #22c55e; }
+    .browser-status-installed { color: #3b82f6; }
+    .browser-status-available { opacity: 0.65; }
+    .browser-card-desc {
+        margin: 0;
+        font-size: 13.5px;
+        line-height: 1.55;
+        opacity: 0.9;
+    }
+    .browser-swatches {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+        opacity: 0.8;
+    }
+    .browser-swatch-chip {
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        display: inline-block;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        vertical-align: middle;
+    }
+    .browser-card-actions {
+        margin-top: auto;
+        padding-top: 12px;
+        border-top: 1px solid rgba(148, 163, 184, 0.2);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+    }
+    .browser-repo-grid {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 12px;
+    }
+</style>
+
+<div class="row">
+    <div class="col-md-5">
+        <div class="box box-primary">
+            <div class="box-header with-border">
+                <h3 class="box-title">Active Panel Theme</h3>
+            </div>
+            <div class="box-body">
+                <% if (activeThemeId && installedMap[activeThemeId]) { const activeRec = installedMap[activeThemeId]; %>
+                    <p style="margin:0 0 6px;font-size:16px;">
+                        <strong><%= activeRec.name %></strong>
+                        <span class="text-muted" style="font-size:13px;">&middot; v<%= activeRec.version %></span>
+                    </p>
+                    <p class="text-muted" style="margin:0;">
+                        <% if (activeRec.mode === 'frontend-bundle') { %>
+                            Serving the official compiled frontend bundle as-is on PteroJS.
+                        <% } else { %>
+                            Applied across the Panel interface.
+                        <% } %>
+                    </p>
+                <% } else { %>
+                    <p style="margin:0 0 6px;font-size:16px;">
+                        <strong>Default Pterodactyl</strong>
+                        <span class="text-muted" style="font-size:13px;">&middot; Built-in</span>
+                    </p>
+                    <p class="text-muted" style="margin:0;">
+                        Using the standard Pterodactyl interface. Install and activate a theme below to customize the panel.
+                    </p>
+                <% } %>
+            </div>
+            <div class="box-footer">
+                <% if (activeThemeId) { %>
+                <form action="/admin/browser/deactivate" method="POST" style="display:inline;">
+                    <input type="hidden" name="_token" value="<%= csrfToken %>">
+                    <button type="submit" class="btn btn-sm btn-default">
+                        <i class="fa fa-undo"></i> Switch Back to Default Theme
+                    </button>
+                </form>
+                <% } else { %>
+                <span class="text-muted" style="font-size:12.5px;">Installed packages: <strong><%= Object.keys(installedMap).length %></strong></span>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-7">
+        <div class="box box-info">
+            <div class="box-header with-border">
+                <h3 class="box-title">GitHub Registry Source</h3>
+                <div class="box-tools pull-right">
+                    <form action="/admin/browser/refresh" method="POST" style="display:inline;">
+                        <input type="hidden" name="_token" value="<%= csrfToken %>">
+                        <button type="submit" class="btn btn-xs btn-primary">
+                            <i class="fa fa-refresh"></i> Sync GitHub Catalog
+                        </button>
+                    </form>
+                </div>
+            </div>
+            <div class="box-body">
+                <p style="margin:0 0 10px;font-size:13px;">
+                    <strong>Repository:</strong>
+                    <a href="https://github.com/<%= catalog.repository %>" target="_blank" rel="noopener noreferrer"><code><%= catalog.repository %></code></a>
+                    &middot; <strong>Branch:</strong> <code><%= catalog.branch %></code>
+                    &middot; <strong>Source:</strong>
+                    <% if (catalog.source === 'github') { %>
+                        <span class="text-success"><strong>Live GitHub</strong></span>
+                    <% } else { %>
+                        <span class="text-warning"><strong>Bundled Local Fallback</strong></span>
+                    <% } %>
+                </p>
+                <% if (catalog.notice) { %>
+                <p class="text-muted" style="margin:0 0 12px;font-size:12.5px;">
+                    <i class="fa fa-info-circle"></i> <%= catalog.notice %>
+                </p>
+                <% } %>
+                <form action="/admin/browser/repo" method="POST" class="browser-repo-grid">
+                    <input type="hidden" name="_token" value="<%= csrfToken %>">
+                    <div style="flex:2;min-width:190px;">
+                        <label style="font-size:12px;margin-bottom:3px;">GitHub Repository (owner/repo)</label>
+                        <input type="text" name="repository" class="form-control input-sm" value="<%= catalog.repository %>" required placeholder="JishnuTheGamer/ptero-js">
+                    </div>
+                    <div style="flex:1;min-width:110px;">
+                        <label style="font-size:12px;margin-bottom:3px;">Branch</label>
+                        <input type="text" name="branch" class="form-control input-sm" value="<%= catalog.branch %>" required placeholder="main">
+                    </div>
+                    <div>
+                        <button type="submit" class="btn btn-sm btn-default">Save Source</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="browser-toolbar">
+    <div class="browser-tabs" role="tablist" aria-label="Filter packages">
+        <button type="button" class="browser-tab-btn is-active" data-browser-filter="all">All (<%= catalog.items.length %>)</button>
+        <button type="button" class="browser-tab-btn" data-browser-filter="theme">Themes (<%= catalog.items.filter(i => i.type === 'theme').length %>)</button>
+        <button type="button" class="browser-tab-btn" data-browser-filter="extension">Extensions (<%= catalog.items.filter(i => i.type === 'extension').length %>)</button>
+    </div>
+    <div class="browser-search">
+        <input type="search" id="browserSearchInput" class="form-control input-sm" placeholder="Search themes or extensions...">
+    </div>
+</div>
+
+<div class="browser-grid" id="browserCatalogGrid">
+    <% if (!catalog.items || catalog.items.length === 0) { %>
+    <div class="box">
+        <div class="box-body text-center text-muted" style="padding:32px;">
+            No themes or extensions were found in <code><%= catalog.repository %>@<%= catalog.branch %></code>.
+        </div>
+    </div>
+    <% } %>
+
+    <% for (const item of catalog.items) {
+        const installed = installedMap[item.id] || null;
+        const isActive = activeThemeId === item.id;
+        const hasUpdate = Boolean(installed && installed.version !== item.version);
+        const pal = item.palette || {};
+        const bgCanvas = pal.canvas || '#121212';
+        const bgSidebar = pal.sidebar || '#17171b';
+        const bgSurface = pal.surface || '#212121';
+        const bgAccent = pal.accent || '#c72510';
+    %>
+    <article class="box browser-card"
+             data-item-type="<%= item.type %>"
+             data-item-search="<%= (item.name + ' ' + item.author + ' ' + item.summary + ' ' + item.type).toLowerCase() %>">
+        <div class="browser-preview" style="background:<%= bgCanvas %>;">
+            <div class="browser-preview-sidebar" style="background:<%= bgSidebar %>;">
+                <div class="browser-preview-icon" style="background:<%= bgAccent %>;"></div>
+                <div class="browser-preview-icon" style="background:<%= bgSurface %>;"></div>
+                <div class="browser-preview-icon" style="background:<%= bgSurface %>;"></div>
+                <div class="browser-preview-icon" style="background:<%= bgSurface %>;"></div>
+            </div>
+            <div class="browser-preview-main">
+                <div class="browser-preview-bar" style="background:<%= bgSidebar %>;">
+                    <span class="browser-preview-line" style="width:42%;background:rgba(255,255,255,0.35);"></span>
+                    <span class="browser-preview-line" style="width:16%;background:<%= bgAccent %>;"></span>
+                </div>
+                <div class="browser-preview-row" style="background:<%= bgSurface %>;">
+                    <span class="browser-preview-line" style="width:55%;background:rgba(255,255,255,0.4);"></span>
+                    <span class="browser-preview-line" style="width:82%;"></span>
+                    <span class="browser-preview-line" style="width:36%;"></span>
+                </div>
+            </div>
+        </div>
+
+        <div class="browser-card-body">
+            <div class="browser-card-head">
+                <div>
+                    <h3 class="browser-card-title"><%= item.name %></h3>
+                    <div class="browser-card-meta">
+                        <%= item.type === 'theme' ? 'Theme' : 'Extension' %>
+                        &middot; v<%= item.version %>
+                        &middot; <%= item.author %>
+                        <% if (item.license) { %>&middot; <%= item.license %><% } %>
+                    </div>
+                </div>
+                <div class="browser-status-dot <%= isActive ? 'browser-status-active' : installed ? 'browser-status-installed' : 'browser-status-available' %>">
+                    <% if (isActive) { %>
+                        <i class="fa fa-check-circle"></i> Active
+                    <% } else if (installed) { %>
+                        <i class="fa fa-download"></i> Installed
+                    <% } else { %>
+                        Available
+                    <% } %>
+                </div>
+            </div>
+
+            <p class="browser-card-desc"><%= item.summary %></p>
+
+            <div class="browser-swatches">
+                <span class="browser-swatch-chip" style="background:<%= bgCanvas %>;" title="Canvas"></span>
+                <span class="browser-swatch-chip" style="background:<%= bgSidebar %>;" title="Sidebar"></span>
+                <span class="browser-swatch-chip" style="background:<%= bgSurface %>;" title="Surface"></span>
+                <span class="browser-swatch-chip" style="background:<%= bgAccent %>;" title="Accent"></span>
+                <% if (item.compatibleVersion) { %>
+                    <span>&middot; PteroJS <%= item.compatibleVersion %></span>
+                <% } %>
+                <% if (item.upstreamUrl) { %>
+                    <span>&middot; <a href="<%= item.upstreamUrl %>" target="_blank" rel="noopener noreferrer">Source Repo</a></span>
+                <% } %>
+            </div>
+
+            <div class="browser-card-actions">
+                <% if (!installed) { %>
+                    <form action="/admin/browser/<%= item.id %>/install" method="POST" style="display:inline;">
+                        <input type="hidden" name="_token" value="<%= csrfToken %>">
+                        <button type="submit" class="btn btn-sm btn-primary">
+                            <i class="fa fa-download"></i> Install
+                        </button>
+                    </form>
+                <% } else { %>
+                    <% if (item.type === 'theme' && !isActive) { %>
+                        <form action="/admin/browser/<%= item.id %>/activate" method="POST" style="display:inline;">
+                            <input type="hidden" name="_token" value="<%= csrfToken %>">
+                            <button type="submit" class="btn btn-sm btn-primary">
+                                <i class="fa fa-paint-brush"></i> Activate Theme
+                            </button>
+                        </form>
+                    <% } else if (isActive) { %>
+                        <form action="/admin/browser/deactivate" method="POST" style="display:inline;">
+                            <input type="hidden" name="_token" value="<%= csrfToken %>">
+                            <button type="submit" class="btn btn-sm btn-default">
+                                <i class="fa fa-undo"></i> Use Default
+                            </button>
+                        </form>
+                    <% } %>
+
+                    <form action="/admin/browser/<%= item.id %>/install" method="POST" style="display:inline;">
+                        <input type="hidden" name="_token" value="<%= csrfToken %>">
+                        <button type="submit" class="btn btn-sm btn-default">
+                            <i class="fa fa-refresh"></i> <%= hasUpdate ? 'Update to v' + item.version : 'Reinstall' %>
+                        </button>
+                    </form>
+
+                    <form action="/admin/browser/<%= item.id %>/uninstall" method="POST" style="display:inline;margin-left:auto;">
+                        <input type="hidden" name="_token" value="<%= csrfToken %>">
+                        <button type="submit" class="btn btn-sm btn-danger">
+                            <i class="fa fa-trash"></i> Uninstall
+                        </button>
+                    </form>
+                <% } %>
+            </div>
+        </div>
+    </article>
+    <% } %>
+</div>
+
+<div class="row">
+    <div class="col-xs-12">
+        <div class="box">
+            <div class="box-header with-border">
+                <h3 class="box-title">Publishing Custom Themes &amp; Extensions to GitHub</h3>
+            </div>
+            <div class="box-body">
+                <p style="margin:0 0 8px;">
+                    This Browser reads <code>registry/catalog.json</code> directly from <code>https://github.com/<%= catalog.repository %></code> (branch <code><%= catalog.branch %></code>).
+                </p>
+                <p class="text-muted" style="margin:0;font-size:13px;">
+                    Push <code>registry/catalog.json</code> and <code>themes/nooktheme/</code> to your GitHub repository so any VPS running PteroJS automatically detects and installs updates with one click.
+                </p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        var activeFilter = 'all';
+        var tabs = document.querySelectorAll('[data-browser-filter]');
+        var cards = document.querySelectorAll('#browserCatalogGrid [data-item-type]');
+        var searchInput = document.getElementById('browserSearchInput');
+
+        function applyFilters() {
+            var q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+            cards.forEach(function (card) {
+                var type = card.getAttribute('data-item-type');
+                var hay = card.getAttribute('data-item-search') || '';
+                var matchesType = activeFilter === 'all' || type === activeFilter;
+                var matchesQuery = !q || hay.indexOf(q) !== -1;
+                card.style.display = matchesType && matchesQuery ? '' : 'none';
+            });
+        }
+
+        tabs.forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                activeFilter = btn.getAttribute('data-browser-filter') || 'all';
+                tabs.forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+                applyFilters();
+            });
+        });
+
+        if (searchInput) {
+            searchInput.addEventListener('input', applyFilters);
+        }
+    })();
+</script>
+
+<%- include('partials/footer') %>

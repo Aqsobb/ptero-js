@@ -41,7 +41,7 @@ test('writeServerProperties preserves user settings and skips unchanged rewrites
 
         writeServerProperties(tmpDir, 25570, 'My Server');
         const updated = fs.readFileSync(propsPath, 'utf8');
-        assert.match(updated, /^server-ip=0\.0\.0\.0$/m);
+        assert.match(updated, /^server-ip=$/m);
         assert.match(updated, /^server-port=25570$/m);
         assert.match(updated, /^query\.port=25570$/m);
         assert.match(updated, /^view-distance=12$/m);

@@ -41,7 +41,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
             'server.properties': {
                 parser: 'properties',
                 find: {
-                    'server-ip': '0.0.0.0',
+                    'server-ip': '',
                     'server-port': '{{server.build.default.port}}',
                     'query.port': '{{server.build.default.port}}',
                 },
@@ -95,7 +95,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
         configFiles: {
             'server.properties': {
                 parser: 'properties',
-                find: { 'server-ip': '0.0.0.0', 'server-port': '{{server.build.default.port}}' },
+                find: { 'server-ip': '', 'server-port': '{{server.build.default.port}}' },
             },
         },
         configStartup: { done: ')! For help, type ' },
@@ -146,7 +146,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
         configFiles: {
             'server.properties': {
                 parser: 'properties',
-                find: { 'server-ip': '0.0.0.0', 'server-port': '{{server.build.default.port}}' },
+                find: { 'server-ip': '', 'server-port': '{{server.build.default.port}}' },
             },
         },
         configStartup: { done: ')! For help, type ' },
@@ -188,7 +188,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
         configFiles: {
             'server.properties': {
                 parser: 'properties',
-                find: { 'server-ip': '0.0.0.0', 'server-port': '{{server.build.default.port}}' },
+                find: { 'server-ip': '', 'server-port': '{{server.build.default.port}}' },
             },
         },
         configStartup: { done: ')! For help, type ' },
@@ -239,7 +239,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
         configFiles: {
             'server.properties': {
                 parser: 'properties',
-                find: { 'server-ip': '0.0.0.0', 'server-port': '{{server.build.default.port}}' },
+                find: { 'server-ip': '', 'server-port': '{{server.build.default.port}}' },
             },
         },
         configStartup: { done: ')! For help, type ' },
@@ -289,7 +289,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
         configFiles: {
             'server.properties': {
                 parser: 'properties',
-                find: { 'server-ip': '0.0.0.0', 'server-port': '{{server.build.default.port}}' },
+                find: { 'server-ip': '', 'server-port': '{{server.build.default.port}}' },
             },
         },
         configStartup: { done: ')! For help, type ' },
@@ -340,7 +340,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
         configFiles: {
             'server.properties': {
                 parser: 'properties',
-                find: { 'server-ip': '0.0.0.0', 'server-port': '{{server.build.default.port}}' },
+                find: { 'server-ip': '', 'server-port': '{{server.build.default.port}}' },
             },
         },
         configStartup: { done: ')! For help, type ' },
@@ -381,7 +381,7 @@ const MINECRAFT_EGGS: EggSeedDefinition[] = [
         configFiles: {
             'server.properties': {
                 parser: 'properties',
-                find: { 'server-ip': '0.0.0.0', 'server-port': '{{server.build.default.port}}' },
+                find: { 'server-ip': '', 'server-port': '{{server.build.default.port}}' },
             },
         },
         configStartup: { done: ')! For help, type ' },
@@ -557,6 +557,7 @@ export async function runSeeders(): Promise<void> {
         'settings:pterodactyl:mail:from:address': 'no-reply@pterodactyl.local',
         'settings:pterodactyl:mail:from:name': config.appName,
         'settings:java:default_path': config.defaultJavaPath || '',
+        'settings:playit:enabled': '0',
     };
     for (const [k, v] of Object.entries(defaultSettings)) {
         const exists = await db.queryOne<{ id: number }>('SELECT id FROM settings WHERE `key` = ?', [k]);

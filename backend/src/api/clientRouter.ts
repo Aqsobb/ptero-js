@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
-import { Request, Response, Router } from 'express';
+import { NextFunction, Request, Response, Router } from 'express';
 import jwt from 'jsonwebtoken';
 import {
     createServerBackup,
@@ -19,6 +19,7 @@ import { formatApiError, getRequestHost, isHttpsRequest, requireAuth, requireSer
 import { processManager } from '../processes/ServerProcessManager';
 import { executeSchedule } from '../scheduler/schedulerEngine';
 import { logActivity } from '../services/activityService';
+import { playitManager, PlayitServerTarget } from '../services/playitManager';
 import { getNextCronDate, validateCron } from '../utils/cron';
 import { validateEggVariableValue } from '../utils/startup';
 import { buildTotpUri, generateRecoveryTokens, generateTotpSecret, verifyTotpCode } from '../utils/totp';
@@ -1468,6 +1469,147 @@ router.put('/servers/:server/settings/docker-image', requireServerAccess('startu
     }
     await db.execute('UPDATE servers SET image = ? WHERE id = ?', [dockerImage, req.server!.id]);
     res.status(204).end();
+});
+
+// ============================================================================
+// Playit.gg Dedicated PM2 Tunnel Management
+// ============================================================================
+async function resolvePlayitTarget(server: any): Promise<PlayitServerTarget> {
+    const primaryAlloc = await db.queryOne<{ port: number }>('SELECT port FROM allocations WHERE id = ?', [
+        server.allocation_id,
+    ]);
+    return {
+        id: Number(server.id),
+        uuid: String(server.uuid),
+        uuidShort: String(server.uuidShort),
+        name: String(server.name),
+        primaryPort: Number(primaryAlloc?.port || 25565),
+        minecraftStatus: processManager.getState(String(server.uuid)),
+    };
+}
+
+async function requirePlayitEnabled(_req: Request, res: Response, next: NextFunction) {
+    const row = await db.queryOne<{ value: string }>(
+        "SELECT value FROM settings WHERE `key` = 'settings:playit:enabled'"
+    );
+    const val = String(row?.value || '0').trim().toLowerCase();
+    if (val !== '1' && val !== 'true') {
+        res.status(403).json(
+            formatApiError(403, 'PlayitDisabled', 'Playit.gg is disabled. Enable it in Admin Settings first.')
+        );
+        return;
+    }
+    next();
+}
+
+router.get('/servers/:server/playit', requirePlayitEnabled, requireServerAccess(), async (req: Request, res: Response) => {
+    try {
+        const target = await resolvePlayitTarget(req.server!);
+        const snapshot = await playitManager.getStatus(target);
+        res.json({ object: 'playit_status', attributes: snapshot });
+    } catch (err) {
+        res.status(500).json(formatApiError(500, 'PlayitError', (err as Error).message));
+    }
+});
+
+router.post('/servers/:server/playit/install', requirePlayitEnabled, requireServerAccess('control.start'), async (req: Request, res: Response) => {
+    try {
+        const target = await resolvePlayitTarget(req.server!);
+        await playitManager.ensurePlayitBinary();
+        const snapshot = await playitManager.getStatus(target);
+        res.json({ object: 'playit_status', attributes: snapshot });
+    } catch (err) {
+        res.status(500).json(formatApiError(500, 'PlayitInstallError', (err as Error).message));
+    }
+});
+
+router.post('/servers/:server/playit/start', requirePlayitEnabled, requireServerAccess('control.start'), async (req: Request, res: Response) => {
+    try {
+        const target = await resolvePlayitTarget(req.server!);
+        const snapshot = await playitManager.start(target);
+        await logActivity({
+            event: 'server:playit.start',
+            ip: req.ip,
+            actorId: req.user!.id,
+            subjectType: 'server',
+            subjectId: target.id,
+            properties: { pm2AppName: snapshot.pm2AppName, runner: snapshot.runner },
+        });
+        res.json({ object: 'playit_status', attributes: snapshot });
+    } catch (err) {
+        res.status(500).json(formatApiError(500, 'PlayitStartError', (err as Error).message));
+    }
+});
+
+router.post('/servers/:server/playit/stop', requirePlayitEnabled, requireServerAccess('control.stop'), async (req: Request, res: Response) => {
+    try {
+        const target = await resolvePlayitTarget(req.server!);
+        const snapshot = await playitManager.stop(target);
+        await logActivity({
+            event: 'server:playit.stop',
+            ip: req.ip,
+            actorId: req.user!.id,
+            subjectType: 'server',
+            subjectId: target.id,
+        });
+        res.json({ object: 'playit_status', attributes: snapshot });
+    } catch (err) {
+        res.status(500).json(formatApiError(500, 'PlayitStopError', (err as Error).message));
+    }
+});
+
+router.post('/servers/:server/playit/restart', requirePlayitEnabled, requireServerAccess('control.restart'), async (req: Request, res: Response) => {
+    try {
+        const target = await resolvePlayitTarget(req.server!);
+        const snapshot = await playitManager.restart(target);
+        await logActivity({
+            event: 'server:playit.restart',
+            ip: req.ip,
+            actorId: req.user!.id,
+            subjectType: 'server',
+            subjectId: target.id,
+        });
+        res.json({ object: 'playit_status', attributes: snapshot });
+    } catch (err) {
+        res.status(500).json(formatApiError(500, 'PlayitRestartError', (err as Error).message));
+    }
+});
+
+router.post('/servers/:server/playit/reset', requirePlayitEnabled, requireServerAccess('control.stop'), async (req: Request, res: Response) => {
+    try {
+        const target = await resolvePlayitTarget(req.server!);
+        const snapshot = await playitManager.resetAgent(target);
+        await logActivity({
+            event: 'server:playit.reset',
+            ip: req.ip,
+            actorId: req.user!.id,
+            subjectType: 'server',
+            subjectId: target.id,
+        });
+        res.json({ object: 'playit_status', attributes: snapshot });
+    } catch (err) {
+        res.status(500).json(formatApiError(500, 'PlayitResetError', (err as Error).message));
+    }
+});
+
+router.put('/servers/:server/playit/secret', requirePlayitEnabled, requireServerAccess('control.start'), async (req: Request, res: Response) => {
+    try {
+        const target = await resolvePlayitTarget(req.server!);
+        const rawSecret = String(req.body?.secret_key || '');
+        const autoStart = Boolean(req.body?.auto_start);
+        await playitManager.saveSecretKey(target, rawSecret);
+        const snapshot = autoStart ? await playitManager.restart(target) : await playitManager.getStatus(target);
+        await logActivity({
+            event: 'server:playit.secret-updated',
+            ip: req.ip,
+            actorId: req.user!.id,
+            subjectType: 'server',
+            subjectId: target.id,
+        });
+        res.json({ object: 'playit_status', attributes: snapshot });
+    } catch (err) {
+        res.status(422).json(formatApiError(422, 'ValidationException', (err as Error).message));
+    }
 });
 
 export default router;

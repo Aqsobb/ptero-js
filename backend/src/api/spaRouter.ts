@@ -5,6 +5,7 @@ import { Request, Response, Router } from 'express';
 import { config } from '../config/index';
 import { db } from '../database/connection';
 import { ensureCsrfCookie } from '../middleware/auth';
+import { browserManager } from '../services/browserManager';
 import { toIso } from './transformers';
 
 const router = Router();
@@ -37,21 +38,27 @@ const versionedMainBundle = `${cachedMainBundle}?v=${assetVersion}`;
 
 const localeCache = new Map<string, unknown>();
 const SETTINGS_CACHE_TTL_MS = 15_000;
-let settingsCache: { at: number; name: string; locale: string } | null = null;
+let settingsCache: { at: number; name: string; locale: string; playitEnabled: boolean } | null = null;
 
-async function getSiteSettings(): Promise<{ name: string; locale: string }> {
+export function invalidateSiteSettingsCache(): void {
+    settingsCache = null;
+}
+
+async function getSiteSettings(): Promise<{ name: string; locale: string; playitEnabled: boolean }> {
     const now = Date.now();
     if (settingsCache && now - settingsCache.at < SETTINGS_CACHE_TTL_MS) {
         return settingsCache;
     }
     const rows = await db.query<{ key: string; value: string }>(
-        "SELECT `key`, value FROM settings WHERE `key` IN ('settings:app:name', 'settings:app:locale')"
+        "SELECT `key`, value FROM settings WHERE `key` IN ('settings:app:name', 'settings:app:locale', 'settings:playit:enabled')"
     );
     const map = new Map(rows.map((r) => [r.key, r.value]));
+    const rawPlayit = String(map.get('settings:playit:enabled') || '0').trim().toLowerCase();
     settingsCache = {
         at: now,
         name: map.get('settings:app:name') || config.appName,
         locale: map.get('settings:app:locale') || 'en',
+        playitEnabled: rawPlayit === '1' || rawPlayit === 'true',
     };
     return settingsCache;
 }
@@ -97,9 +104,16 @@ async function renderSpa(req: Request, res: Response) {
     const csrfToken = ensureCsrfCookie(req, res);
     const isAuthRoute = req.path.startsWith('/auth');
 
-    if (!req.user && !isAuthRoute) {
-        res.redirect('/auth/login');
-        return;
+    if (!req.user) {
+        const userCountRow = await db.queryOne<{ cnt: number }>('SELECT COUNT(*) AS cnt FROM users');
+        if (Number(userCountRow?.cnt || 0) === 0) {
+            res.redirect('/auth/setup');
+            return;
+        }
+        if (!isAuthRoute) {
+            res.redirect('/auth/login');
+            return;
+        }
     }
 
     if (req.user && isAuthRoute && req.path !== '/auth/logout') {
@@ -107,7 +121,10 @@ async function renderSpa(req: Request, res: Response) {
         return;
     }
 
-    const siteSettings = await getSiteSettings();
+    const [siteSettings, activeTheme] = await Promise.all([
+        getSiteSettings(),
+        browserManager.getActiveThemeAssets(),
+    ]);
 
     const pterodactylUser = req.user
         ? {
@@ -140,8 +157,10 @@ async function renderSpa(req: Request, res: Response) {
         pterodactylUser,
         siteConfiguration,
         isAuthRoute,
+        playitEnabled: siteSettings.playitEnabled,
+        activeTheme,
         bodyClass: isAuthRoute ? 'bg-neutral-900' : 'bg-neutral-800',
-        mainBundleSrc: versionedMainBundle,
+        mainBundleSrc: activeTheme?.mainBundleSrc || versionedMainBundle,
     });
 }
 

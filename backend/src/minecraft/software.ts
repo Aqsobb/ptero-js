@@ -94,7 +94,7 @@ async function runJavaCommand(javaPath: string, args: string[], cwd: string, onL
 export function writeServerProperties(serverDir: string, port: number, motd: string): void {
     const propsPath = path.join(serverDir, 'server.properties');
     const defaults: Record<string, string> = {
-        'server-ip': '0.0.0.0',
+        'server-ip': '',
         'server-port': String(port),
         'query.port': String(port),
         motd: motd || 'A Minecraft Server',

@@ -6,22 +6,35 @@ import { Request, Response, Router } from 'express';
 import { config } from '../config/index';
 import { db } from '../database/connection';
 import { discoverJavaRuntimes } from '../minecraft/java';
-import { ensureCsrfCookie, requireAdmin, sha256Hex } from '../middleware/auth';
+import { ensureCsrfCookie, getCookieOptions, requireAdmin, sha256Hex } from '../middleware/auth';
 import { processManager } from '../processes/ServerProcessManager';
+import { browserManager } from '../services/browserManager';
+import { playitManager } from '../services/playitManager';
+import { invalidateSiteSettingsCache } from './spaRouter';
 import { gravatarUrl } from './transformers';
 
 const router = Router();
 router.use(requireAdmin);
 
+async function isPlayitEnabled(): Promise<boolean> {
+    const row = await db.queryOne<{ value: string }>(
+        "SELECT value FROM settings WHERE `key` = 'settings:playit:enabled'"
+    );
+    const val = String(row?.value || '0').trim().toLowerCase();
+    return val === '1' || val === 'true';
+}
+
 async function renderAdmin(req: Request, res: Response, template: string, data: Record<string, unknown> = {}) {
     const csrfToken = ensureCsrfCookie(req, res);
-    const siteSetting = await db.queryOne<{ value: string }>(
-        "SELECT value FROM settings WHERE `key` = 'settings:app:name'"
-    );
+    const [siteSetting, playitEnabled, activeTheme] = await Promise.all([
+        db.queryOne<{ value: string }>("SELECT value FROM settings WHERE `key` = 'settings:app:name'"),
+        isPlayitEnabled(),
+        browserManager.getActiveThemeAssets(),
+    ]);
     const flashError = req.cookies?.['pterodactyl_flash_error'] || '';
     const flashSuccess = req.cookies?.['pterodactyl_flash_success'] || '';
-    if (flashError) res.clearCookie('pterodactyl_flash_error');
-    if (flashSuccess) res.clearCookie('pterodactyl_flash_success');
+    if (flashError) res.clearCookie('pterodactyl_flash_error', getCookieOptions(req, false));
+    if (flashSuccess) res.clearCookie('pterodactyl_flash_success', getCookieOptions(req, false));
 
     res.render(`admin/${template}`, {
         csrfToken,
@@ -29,6 +42,8 @@ async function renderAdmin(req: Request, res: Response, template: string, data: 
         appVersion: config.appVersion,
         currentUser: req.user!,
         gravatarUrl: gravatarUrl(req.user!.email),
+        playitEnabled,
+        activeTheme,
         flashError,
         flashSuccess,
         ...data,
@@ -36,7 +51,9 @@ async function renderAdmin(req: Request, res: Response, template: string, data: 
 }
 
 function setFlash(res: Response, type: 'success' | 'error', message: string) {
-    res.cookie(`pterodactyl_flash_${type}`, message, { httpOnly: false, path: '/', maxAge: 30_000 });
+    const req = res.req as Request | undefined;
+    const opts = req ? getCookieOptions(req, false, 30_000) : { httpOnly: false, path: '/', maxAge: 30_000 };
+    res.cookie(`pterodactyl_flash_${type}`, message, opts);
 }
 
 // Overview
@@ -78,10 +95,12 @@ router.get('/settings', async (req: Request, res: Response) => {
 });
 
 router.post('/settings', async (req: Request, res: Response) => {
+    const playitEnabledVal = String(req.body?.['playit:enabled'] || '0').trim() === '1' ? '1' : '0';
     const updates: Record<string, string> = {
         'settings:app:name': String(req.body?.['app:name'] || config.appName).trim(),
         'settings:pterodactyl:auth:2fa_required': String(req.body?.['pterodactyl:auth:2fa_required'] || '0'),
         'settings:java:default_path': String(req.body?.['java:default_path'] || '').trim(),
+        'settings:playit:enabled': playitEnabledVal,
     };
     for (const [k, v] of Object.entries(updates)) {
         const exists = await db.queryOne('SELECT id FROM settings WHERE `key` = ?', [k]);
@@ -91,8 +110,190 @@ router.post('/settings', async (req: Request, res: Response) => {
             await db.execute('INSERT INTO settings (`key`, value) VALUES (?, ?)', [k, v]);
         }
     }
-    setFlash(res, 'success', 'Panel settings have been updated.');
+    invalidateSiteSettingsCache();
+    if (playitEnabledVal === '0') {
+        await playitManager.stopAllAgents();
+        setFlash(res, 'success', 'Panel settings updated. Playit.gg is disabled and all Playit.gg agents have been stopped.');
+    } else {
+        setFlash(res, 'success', 'Panel settings updated. Playit.gg is now enabled.');
+    }
     res.redirect('/admin/settings');
+});
+
+// Themes & Extensions Browser (GitHub-synced marketplace)
+router.get('/browser', async (req: Request, res: Response) => {
+    const [catalog, installedMap, activeThemeId] = await Promise.all([
+        browserManager.fetchCatalog(false),
+        browserManager.getInstalledMap(),
+        browserManager.getActiveThemeId(),
+    ]);
+    await renderAdmin(req, res, 'browser', {
+        catalog,
+        installedMap,
+        activeThemeId,
+    });
+});
+
+router.post('/browser/refresh', async (_req: Request, res: Response) => {
+    try {
+        const catalog = await browserManager.fetchCatalog(true);
+        const label = catalog.source === 'github' ? `live GitHub (${catalog.repository}@${catalog.branch})` : 'bundled local catalog';
+        setFlash(res, 'success', `Browser catalog synced from ${label} (${catalog.items.length} package${catalog.items.length === 1 ? '' : 's'}).`);
+    } catch (err) {
+        setFlash(res, 'error', `Failed to sync catalog: ${(err as Error).message}`);
+    }
+    res.redirect('/admin/browser');
+});
+
+router.post('/browser/repo', async (req: Request, res: Response) => {
+    try {
+        const repo = String(req.body?.repository || '').trim();
+        const branch = String(req.body?.branch || 'main').trim();
+        const saved = await browserManager.setRepositoryConfig(repo, branch);
+        await browserManager.fetchCatalog(true);
+        setFlash(res, 'success', `Browser registry updated to ${saved.repository} (${saved.branch}).`);
+    } catch (err) {
+        setFlash(res, 'error', (err as Error).message);
+    }
+    res.redirect('/admin/browser');
+});
+
+router.post('/browser/deactivate', async (_req: Request, res: Response) => {
+    try {
+        await browserManager.deactivateTheme();
+        invalidateSiteSettingsCache();
+        setFlash(res, 'success', 'Switched back to the Default Pterodactyl theme.');
+    } catch (err) {
+        setFlash(res, 'error', `Failed to deactivate theme: ${(err as Error).message}`);
+    }
+    res.redirect('/admin/browser');
+});
+
+router.post('/browser/:id/install', async (req: Request, res: Response) => {
+    try {
+        const record = await browserManager.installItem(String(req.params.id || '').trim().toLowerCase());
+        invalidateSiteSettingsCache();
+        setFlash(res, 'success', `Installed ${record.name} v${record.version} (${record.source === 'github' ? 'from GitHub' : 'from bundled catalog'}).`);
+    } catch (err) {
+        setFlash(res, 'error', `Install failed: ${(err as Error).message}`);
+    }
+    res.redirect('/admin/browser');
+});
+
+router.post('/browser/:id/activate', async (req: Request, res: Response) => {
+    try {
+        const record = await browserManager.activateTheme(String(req.params.id || '').trim().toLowerCase());
+        invalidateSiteSettingsCache();
+        setFlash(res, 'success', `${record.name} is now active across the Client Panel and Admin Control Panel.`);
+    } catch (err) {
+        setFlash(res, 'error', `Activation failed: ${(err as Error).message}`);
+    }
+    res.redirect('/admin/browser');
+});
+
+router.post('/browser/:id/uninstall', async (req: Request, res: Response) => {
+    try {
+        const id = String(req.params.id || '').trim().toLowerCase();
+        await browserManager.uninstallItem(id);
+        invalidateSiteSettingsCache();
+        setFlash(res, 'success', `Uninstalled "${id}".`);
+    } catch (err) {
+        setFlash(res, 'error', `Uninstall failed: ${(err as Error).message}`);
+    }
+    res.redirect('/admin/browser');
+});
+
+// Playit.gg PM2 Tunnel Overview (only available when enabled in Admin Settings)
+router.get('/playit', async (req: Request, res: Response) => {
+    if (!(await isPlayitEnabled())) {
+        setFlash(res, 'error', 'Playit.gg is currently disabled. Enable it in Panel Settings first.');
+        res.redirect('/admin/settings');
+        return;
+    }
+    const [pm2Bin, playitDaemonBin, playitCliBin, servers] = await Promise.all([
+        playitManager.findPm2Binary(),
+        playitManager.findPlayitDaemonBinary(),
+        playitManager.findPlayitCliBinary(),
+        db.query<any>(
+            `SELECT s.id, s.uuid, s.uuidShort, s.name, COALESCE(a.port, 25565) AS primary_port
+             FROM servers s
+             LEFT JOIN allocations a ON a.id = s.allocation_id
+             ORDER BY s.id ASC`
+        ),
+    ]);
+    const playitVersion = await playitManager.getPlayitVersion(playitCliBin);
+    const serverStatuses = await Promise.all(
+        servers.map(async (s) => ({
+            server: s,
+            playit: await playitManager.getStatus({
+                id: Number(s.id),
+                uuid: String(s.uuid),
+                uuidShort: String(s.uuidShort),
+                name: String(s.name),
+                primaryPort: Number(s.primary_port || 25565),
+                minecraftStatus: processManager.getState(String(s.uuid)),
+            }),
+        }))
+    );
+    await renderAdmin(req, res, 'playit', {
+        pm2Available: Boolean(pm2Bin),
+        pm2Path: pm2Bin,
+        binaryInstalled: Boolean(playitDaemonBin && playitCliBin),
+        binaryPath: playitDaemonBin,
+        binaryVersion: playitVersion,
+        serverStatuses,
+    });
+});
+
+router.post('/playit/install', async (_req: Request, res: Response) => {
+    if (!(await isPlayitEnabled())) {
+        setFlash(res, 'error', 'Playit.gg is currently disabled. Enable it in Panel Settings first.');
+        res.redirect('/admin/settings');
+        return;
+    }
+    try {
+        const binPath = await playitManager.ensurePlayitBinary();
+        setFlash(res, 'success', `Playit.gg CLI binary ready at ${binPath}.`);
+    } catch (err) {
+        setFlash(res, 'error', `Failed to install Playit.gg binary: ${(err as Error).message}`);
+    }
+    res.redirect('/admin/playit');
+});
+
+router.post('/playit/:id/:action(start|stop|restart)', async (req: Request, res: Response) => {
+    if (!(await isPlayitEnabled())) {
+        setFlash(res, 'error', 'Playit.gg is currently disabled. Enable it in Panel Settings first.');
+        res.redirect('/admin/settings');
+        return;
+    }
+    const server = await db.queryOne<any>(
+        `SELECT s.id, s.uuid, s.uuidShort, s.name, COALESCE(a.port, 25565) AS primary_port
+         FROM servers s
+         LEFT JOIN allocations a ON a.id = s.allocation_id
+         WHERE s.id = ?`,
+        [req.params.id]
+    );
+    if (!server) {
+        setFlash(res, 'error', 'Server not found.');
+        res.redirect('/admin/playit');
+        return;
+    }
+    const target = {
+        id: Number(server.id),
+        uuid: String(server.uuid),
+        uuidShort: String(server.uuidShort),
+        name: String(server.name),
+        primaryPort: Number(server.primary_port || 25565),
+    };
+    try {
+        if (req.params.action === 'start') await playitManager.start(target);
+        else if (req.params.action === 'stop') await playitManager.stop(target);
+        else await playitManager.restart(target);
+        setFlash(res, 'success', `Playit.gg agent ${req.params.action} succeeded for ${server.name}.`);
+    } catch (err) {
+        setFlash(res, 'error', `Playit.gg ${req.params.action} failed: ${(err as Error).message}`);
+    }
+    res.redirect('/admin/playit');
 });
 
 // Application API

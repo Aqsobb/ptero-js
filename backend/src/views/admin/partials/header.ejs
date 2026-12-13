@@ -26,6 +26,9 @@
         <link rel="stylesheet" href="/themes/pterodactyl/css/checkbox.css">
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/ionicons/2.0.1/css/ionicons.min.css">
+        <% if (typeof activeTheme !== 'undefined' && activeTheme && activeTheme.adminCssUrl) { %>
+        <link rel="stylesheet" href="<%= activeTheme.adminCssUrl %>" data-ptero-theme-style="<%= activeTheme.id %>">
+        <% } %>
     </head>
     <body class="hold-transition skin-blue fixed sidebar-mini">
         <div class="wrapper">
@@ -68,6 +71,14 @@
                         <li class="<%= activeNav === 'settings' ? 'active' : '' %>">
                             <a href="/admin/settings"><i class="fa fa-wrench"></i> <span>Settings</span></a>
                         </li>
+                        <li class="<%= activeNav === 'browser' ? 'active' : '' %>">
+                            <a href="/admin/browser"><i class="fa fa-puzzle-piece"></i> <span>Browser</span></a>
+                        </li>
+                        <% if (typeof playitEnabled !== 'undefined' && playitEnabled) { %>
+                        <li class="<%= activeNav === 'playit' ? 'active' : '' %>">
+                            <a href="/admin/playit"><i class="fa fa-plug"></i> <span>Playit.gg</span></a>
+                        </li>
+                        <% } %>
                         <li class="<%= activeNav === 'api' ? 'active' : '' %>">
                             <a href="/admin/api"><i class="fa fa-gamepad"></i> <span>Application API</span></a>
                         </li>

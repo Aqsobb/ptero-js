@@ -15,6 +15,8 @@ import { runSeeders } from './backend/src/database/seed';
 import { attachSessionUser, csrfProtection } from './backend/src/middleware/auth';
 import { processManager } from './backend/src/processes/ServerProcessManager';
 import { startScheduler, stopScheduler } from './backend/src/scheduler/schedulerEngine';
+import { browserManager } from './backend/src/services/browserManager';
+import { playitManager } from './backend/src/services/playitManager';
 import { logger } from './backend/src/utils/logger';
 import { attachWebSocketServer } from './backend/src/websocket/wsServer';
 
@@ -41,6 +43,32 @@ async function bootstrap() {
     app.use(express.text({ type: 'text/plain', limit: '50mb' }));
     app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
+    // Serve active theme's compiled frontend /assets/* bundle (e.g. official NookTheme) before default Pterodactyl assets
+    app.use('/assets', async (req, res, next) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+            next();
+            return;
+        }
+        try {
+            const relAsset = decodeURIComponent(req.path || '').replace(/^\/+/, '');
+            if (!relAsset) {
+                next();
+                return;
+            }
+            const resolved = await browserManager.resolveActiveThemePublicAsset(relAsset);
+            if (!resolved) {
+                next();
+                return;
+            }
+            res.setHeader('Content-Type', resolved.contentType);
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.sendFile(resolved.filePath);
+        } catch {
+            next();
+        }
+    });
+
     // Serve original Pterodactyl static assets; revalidate JS/CSS via ETag while caching fonts/images long-term
     app.use(
         express.static(config.paths.frontendPublicDir, {
@@ -56,6 +84,22 @@ async function bootstrap() {
             },
         })
     );
+
+    // Serve allowlisted installed theme CSS/JS assets with strict path confinement
+    app.get('/theme-assets/:themeId/:file', (req, res) => {
+        const resolved = browserManager.resolveInstalledAssetPath(
+            String(req.params.themeId || ''),
+            String(req.params.file || '')
+        );
+        if (!resolved) {
+            res.status(404).end();
+            return;
+        }
+        res.setHeader('Content-Type', resolved.contentType);
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.sendFile(resolved.filePath);
+    });
 
     app.get('/healthz', async (_req, res) => {
         try {
@@ -96,6 +140,7 @@ async function bootstrap() {
         stopScheduler();
         processManager.stopMonitor();
         await processManager.stopAllServers();
+        await playitManager.stopAllFallbackProcesses();
         httpServer.close();
         await db.close();
         process.exit(0);

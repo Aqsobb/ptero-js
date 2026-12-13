@@ -854,6 +854,10 @@ action_uninstall() {
         "$pm2_bin" delete "$PM2_APP_NAME" >/dev/null 2>&1 || true
         "$pm2_bin" stop "$CF_PM2_APP_NAME" >/dev/null 2>&1 || true
         "$pm2_bin" delete "$CF_PM2_APP_NAME" >/dev/null 2>&1 || true
+        for papp in $("$pm2_bin" jlist 2>/dev/null | grep -Eo '"name":"ptero-playit-[a-zA-Z0-9_-]+"' | cut -d'"' -f4 | sort -u || true); do
+            "$pm2_bin" stop "$papp" >/dev/null 2>&1 || true
+            "$pm2_bin" delete "$papp" >/dev/null 2>&1 || true
+        done
         "$pm2_bin" save --force >/dev/null 2>&1 || "$pm2_bin" save >/dev/null 2>&1 || true
         ok "Removed PM2 process '${PM2_APP_NAME}'."
     fi

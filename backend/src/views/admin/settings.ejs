@@ -47,6 +47,37 @@
                             </div>
                         </div>
                     </div>
+                    <hr style="border-top-color:#3c4b5c;margin:15px 0 20px;">
+                    <div class="row">
+                        <div class="form-group col-md-6">
+                            <label class="control-label">Playit.gg Tunnel Integration</label>
+                            <div>
+                                <% const isPlayitOn = String(settings['settings:playit:enabled'] || '0') === '1' || String(settings['settings:playit:enabled'] || '0') === 'true'; %>
+                                <div class="btn-group" data-toggle="buttons">
+                                    <label class="btn btn-primary <%= !isPlayitOn ? 'active' : '' %>">
+                                        <input type="radio" name="playit:enabled" autocomplete="off" value="0" <%= !isPlayitOn ? 'checked' : '' %>> Disabled
+                                    </label>
+                                    <label class="btn btn-primary <%= isPlayitOn ? 'active' : '' %>">
+                                        <input type="radio" name="playit:enabled" autocomplete="off" value="1" <%= isPlayitOn ? 'checked' : '' %>> Enabled
+                                    </label>
+                                </div>
+                                <p class="text-muted" style="margin-top:8px;">
+                                    <small>Disabled by default. Enable to unlock the Playit.gg PM2 tab in Admin and all server pages. Disabling immediately hides all Playit.gg options and stops any running Playit.gg agents.</small>
+                                </p>
+                            </div>
+                        </div>
+                        <div class="form-group col-md-6">
+                            <label class="control-label">Themes &amp; Extensions Browser</label>
+                            <div>
+                                <a href="/admin/browser" class="btn btn-default">
+                                    <i class="fa fa-puzzle-piece"></i> Open Browser (Install NookTheme &amp; More)
+                                </a>
+                                <p class="text-muted" style="margin-top:8px;">
+                                    <small>Active theme: <strong><%= activeTheme ? activeTheme.name : 'Default Pterodactyl' %></strong>. Install or switch themes directly from your GitHub catalog.</small>
+                                </p>
+                            </div>
+                        </div>
+                    </div>
                 </div>
                 <div class="box-footer">
                     <button type="submit" class="btn btn-sm btn-primary pull-right">Save</button>

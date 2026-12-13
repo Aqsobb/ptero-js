@@ -1,5 +1,6 @@
 import { ChildProcess, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { config } from '../config/index';
 import { db } from '../database/connection';
@@ -521,6 +522,9 @@ class ServerProcessManager {
             env: {
                 PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin',
                 HOME: serverDir,
+                TMPDIR: process.env.TMPDIR || os.tmpdir(),
+                USER: process.env.USER || 'ptero',
+                SERVER_PORT: String(server.primary_port || 25565),
                 TERM: 'dumb',
                 LANG: process.env.LANG || 'C.UTF-8',
                 LC_ALL: process.env.LC_ALL || 'C.UTF-8',
