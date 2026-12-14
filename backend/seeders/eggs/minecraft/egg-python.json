@@ -1,0 +1,97 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PTERODACTYL PANEL - PTERODACTYL.IO",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-14T15:37:00+08:00",
+    "name": "Python Generic",
+    "author": "custom@pterodactyl.local",
+    "description": "Generic Python environment with persistent virtualenv (.venv), requirements.txt auto-install, Git auto-pull support, and multi-version runtime selection.",
+    "features": [
+        "pid_limit"
+    ],
+    "docker_images": {
+        "Python 3.13": "ghcr.io\/pterodactyl\/yolks:python_3.13",
+        "Python 3.12": "ghcr.io\/pterodactyl\/yolks:python_3.12",
+        "Python 3.11": "ghcr.io\/pterodactyl\/yolks:python_3.11",
+        "Python 3.10": "ghcr.io\/pterodactyl\/yolks:python_3.10"
+    },
+    "file_denylist": [],
+    "startup": "if [[ -d .git ]] && [[ \"{{AUTO_UPDATE}}\" == \"1\" ]]; then git pull; fi; if [ ! -d \/home\/container\/.venv ]; then python3 -m venv \/home\/container\/.venv; fi; if [[ ! -z ${PY_PACKAGES} ]]; then \/home\/container\/.venv\/bin\/pip install -U ${PY_PACKAGES}; fi; if [ -f \"\/home\/container\/{{REQUIREMENTS_FILE}}\" ]; then \/home\/container\/.venv\/bin\/pip install -U -r \"\/home\/container\/{{REQUIREMENTS_FILE}}\"; fi; \/home\/container\/.venv\/bin\/python \"\/home\/container\/{{PY_FILE}}\"",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"Running\"\r\n}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!\/bin\/ash\r\n# Python Installation Script\r\n# Server Files: \/mnt\/server\r\n\r\napk add --no-cache git curl\r\nmkdir -p \/mnt\/server\r\ncd \/mnt\/server\r\n\r\nif [ -n \"${GIT_ADDRESS}\" ]; then\r\n    if [ -z \"${BRANCH}\" ]; then\r\n        git clone \"${GIT_ADDRESS}\" .\r\n    else\r\n        git clone -b \"${BRANCH}\" \"${GIT_ADDRESS}\" .\r\n    fi\r\nfi\r\n\r\nif [ ! -f \"${PY_FILE}\" ]; then\r\n    cat << 'EOF' > \"${PY_FILE}\"\r\nimport sys, time\r\nprint(f\"Running Python {sys.version.split()[0]}\", flush=True)\r\nwhile True:\r\n    time.sleep(3600)\r\nEOF\r\nfi",
+            "container": "ghcr.io\/pterodactyl\/installers:alpine",
+            "entrypoint": "ash"
+        }
+    },
+    "variables": [
+        {
+            "name": "App File",
+            "description": "Entry point Python script relative to /home/container (e.g., main.py or bot.py).",
+            "env_variable": "PY_FILE",
+            "default_value": "main.py",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:100",
+            "field_type": "text"
+        },
+        {
+            "name": "Requirements File",
+            "description": "Path to pip requirements file relative to /home/container.",
+            "env_variable": "REQUIREMENTS_FILE",
+            "default_value": "requirements.txt",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:100",
+            "field_type": "text"
+        },
+        {
+            "name": "Additional Python Packages",
+            "description": "Space-separated pip packages to install/upgrade on startup.",
+            "env_variable": "PY_PACKAGES",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string",
+            "field_type": "text"
+        },
+        {
+            "name": "Git Repo Address",
+            "description": "Optional Git repository URL to clone during installation.",
+            "env_variable": "GIT_ADDRESS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string",
+            "field_type": "text"
+        },
+        {
+            "name": "Git Branch",
+            "description": "Branch to clone if Git Repo Address is set.",
+            "env_variable": "BRANCH",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string",
+            "field_type": "text"
+        },
+        {
+            "name": "Auto Update",
+            "description": "Pull latest changes from Git on server startup (1 = enabled, 0 = disabled).",
+            "env_variable": "AUTO_UPDATE",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean",
+            "field_type": "text"
+        }
+    ]
+}
