@@ -1,0 +1,96 @@
+{
+    "_comment": "DO NOT EDIT: FILE GENERATED AUTOMATICALLY BY PTERODACTYL PANEL - PTERODACTYL.IO",
+    "meta": {
+        "version": "PTDL_v2",
+        "update_url": null
+    },
+    "exported_at": "2026-12-14T15:37:00+08:00",
+    "name": "Node.js Generic",
+    "author": "custom@pterodactyl.local",
+    "description": "Generic Node.js environment with automatic npm package installation, Git auto-pull support, and multi-version runtime selection.",
+    "features": [
+        "pid_limit"
+    ],
+    "docker_images": {
+        "Node.js 22": "ghcr.io\/pterodactyl\/yolks:nodejs_22",
+        "Node.js 20": "ghcr.io\/pterodactyl\/yolks:nodejs_20",
+        "Node.js 18": "ghcr.io\/pterodactyl\/yolks:nodejs_18"
+    },
+    "file_denylist": [],
+    "startup": "if [[ -d .git ]] && [[ \"{{AUTO_UPDATE}}\" == \"1\" ]]; then git pull; fi; if [[ ! -z ${NODE_PACKAGES} ]]; then npm install ${NODE_PACKAGES}; fi; if [[ ! -z ${UNNODE_PACKAGES} ]]; then npm uninstall ${UNNODE_PACKAGES}; fi; if [ -f \/home\/container\/package.json ]; then npm install; fi; node \"\/home\/container\/{{JS_FILE}}\"",
+    "config": {
+        "files": "{}",
+        "startup": "{\r\n    \"done\": \"Running\"\r\n}",
+        "logs": "{}",
+        "stop": "^C"
+    },
+    "scripts": {
+        "installation": {
+            "script": "#!\/bin\/ash\r\n# Node.js Installation Script\r\n# Server Files: \/mnt\/server\r\n\r\napk add --no-cache git curl\r\nmkdir -p \/mnt\/server\r\ncd \/mnt\/server\r\n\r\nif [ -n \"${GIT_ADDRESS}\" ]; then\r\n    if [ -z \"${BRANCH}\" ]; then\r\n        git clone \"${GIT_ADDRESS}\" .\r\n    else\r\n        git clone -b \"${BRANCH}\" \"${GIT_ADDRESS}\" .\r\n    fi\r\nfi\r\n\r\nif [ ! -f \"${JS_FILE}\" ]; then\r\n    cat << 'EOF' > \"${JS_FILE}\"\r\nconsole.log('Running Node.js ' + process.version);\r\nsetInterval(() => {}, 1 << 30);\r\nEOF\r\nfi",
+            "container": "ghcr.io\/pterodactyl\/installers:alpine",
+            "entrypoint": "ash"
+        }
+    },
+    "variables": [
+        {
+            "name": "Main File",
+            "description": "Entry point file relative to /home/container (e.g., index.js or src/app.js).",
+            "env_variable": "JS_FILE",
+            "default_value": "index.js",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|string|max:100",
+            "field_type": "text"
+        },
+        {
+            "name": "Additional Node Packages",
+            "description": "Space-separated npm packages to install on startup.",
+            "env_variable": "NODE_PACKAGES",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string",
+            "field_type": "text"
+        },
+        {
+            "name": "Uninstall Node Packages",
+            "description": "Space-separated npm packages to uninstall on startup.",
+            "env_variable": "UNNODE_PACKAGES",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string",
+            "field_type": "text"
+        },
+        {
+            "name": "Git Repo Address",
+            "description": "Optional Git repository URL to clone during installation.",
+            "env_variable": "GIT_ADDRESS",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string",
+            "field_type": "text"
+        },
+        {
+            "name": "Git Branch",
+            "description": "Branch to clone if Git Repo Address is set.",
+            "env_variable": "BRANCH",
+            "default_value": "",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "nullable|string",
+            "field_type": "text"
+        },
+        {
+            "name": "Auto Update",
+            "description": "Pull latest changes from Git on server startup (1 = enabled, 0 = disabled).",
+            "env_variable": "AUTO_UPDATE",
+            "default_value": "0",
+            "user_viewable": true,
+            "user_editable": true,
+            "rules": "required|boolean",
+            "field_type": "text"
+        }
+    ]
+}
